@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Character class viewer</title>
+<style>
+  :root { color-scheme: dark; }
+  body { font-family: system-ui, sans-serif; max-width: 900px; margin: 2rem auto; padding: 0 1rem;
+         background: #14161a; color: #e3e6ea; }
+  textarea { width: 100%; height: 6rem; font: 1rem monospace; box-sizing: border-box;
+             background: #1e2127; color: #e3e6ea; border: 1px solid #444b55; border-radius: 4px; }
+  #out { display: flex; flex-wrap: wrap; gap: 4px; margin: 1rem 0; }
+  .c { min-width: 2rem; text-align: center; border: 2px solid; border-radius: 4px; padding: 2px 4px; font-family: monospace; }
+  .c b { display: block; font-size: 1.2rem; font-weight: normal; }
+  .c i { display: block; font-size: .65rem; font-style: normal; }
+  .lower   { background: #16341c; border-color: #4caf50; }
+  .upper   { background: #152c52; border-color: #5b9bff; }
+  .digit   { background: #3a2e0c; border-color: #e0a800; }
+  .special { background: #3d1717; border-color: #ff6b6b; }
+  .space   { background: #2a2d33; border-color: #8a919c; }
+  #legend span { margin-right: 1rem; }
+  #counts { margin-top: .5rem; font-family: monospace; }
+  #keyinfo { height: 1.5rem; margin-top: 1.5rem; font-family: monospace; }
+  .row { display: flex; gap: 4px; margin-bottom: 4px; }
+  .key { box-sizing: border-box; height: 2.8rem; border: 1px solid #4a515c; border-radius: 4px; background: #23272e; color: #e3e6ea;
+         display: flex; flex-direction: column; align-items: center; justify-content: center;
+         font: .8rem monospace; line-height: 1.1; }
+  .key.hl { background: #f2c400; border: 2px solid #ffe066; color: #14161a; font-weight: bold; }
+</style>
+</head>
+<body>
+<h1>Character class viewer</h1>
+<textarea id="in" placeholder="Type or paste text here" autofocus spellcheck="false"></textarea>
+<div id="legend">
+  <span class="c lower"><i>lower</i></span>
+  <span class="c upper"><i>UPPER</i></span>
+  <span class="c digit"><i>digit</i></span>
+  <span class="c special"><i>special</i></span>
+  <span class="c space"><i>space</i></span>
+</div>
+<div id="counts"></div>
+<div id="out" aria-live="polite"></div>
+<div id="keyinfo">Hover over a character to see its key.</div>
+<div id="kb" aria-label="US keyboard"></div>
+<p><small>Runs entirely in your browser; nothing is sent anywhere.</small></p>
+<script>
+  const classes = [
+    ["lower",   /^\p{Ll}$/u, "lower"],
+    ["upper",   /^\p{Lu}$/u, "UPPER"],
+    ["digit",   /^\p{Nd}$/u, "digit"],
+    ["space",   /^\s$/u,     "space"],
+    ["special", /./us,       "special"],   // fallback: anything else
+  ];
+  const input = document.getElementById("in");
+  const out = document.getElementById("out");
+  const counts = document.getElementById("counts");
+
+  // US QWERTY layout. Two-char string = [normal, shifted]; object = named key (w = width in key units).
+  const W = (l, w, ch) => ({ l, w, ch });
+  const layout = [
+    ["`~","1!","2@","3#","4$","5%","6^","7&","8*","9(","0)","-_","=+", W("Backspace",2)],
+    [W("Tab",1.5,"\t"),"qQ","wW","eE","rR","tT","yY","uU","iI","oO","pP","[{","]}","\\|"],
+    [W("Caps",1.8),"aA","sS","dD","fF","gG","hH","jJ","kK","lL",";:","'\"", W("Enter",2.2,"\n")],
+    [W("Shift",2.3),"zZ","xX","cC","vV","bB","nN","mM",",<",".>","/?", W("Shift",2.7)],
+    [W(" ",8," ")],
+  ];
+  const keyMap = new Map();      // char -> { els: [key elements], shift: bool, name }
+  const shiftEls = [];
+  const kb = document.getElementById("kb");
+  for (const row of layout) {
+    const r = document.createElement("div");
+    r.className = "row";
+    for (const k of row) {
+      const el = document.createElement("div");
+      el.className = "key";
+      const typed = typeof k === "string";
+      el.style.width = (typed ? 2.8 : 2.8 * k.w) + "rem";
+      if (typed) {
+        const isLetter = /\p{L}/u.test(k[0]);
+        el.textContent = isLetter ? k[1] : k[1] + " " + k[0];
+        keyMap.set(k[0], { els: [el], shift: false, name: k[0] });
+        keyMap.set(k[1], { els: [el], shift: true, name: k[0] });
+      } else {
+        el.textContent = k.l === " " ? "Space" : k.l;
+        if (k.l === "Shift") shiftEls.push(el);
+        if (k.ch) keyMap.set(k.ch, { els: [el], shift: false, name: k.l === " " ? "Space" : k.l });
+      }
+      r.append(el);
+    }
+    kb.append(r);
+  }
+  const info = document.getElementById("keyinfo");
+  const lit = [];
+  function highlight(ch) {
+    clearKeys();
+    const hit = keyMap.get(ch);
+    if (!hit) { info.textContent = "Not on a US keyboard (needs an alt code or paste)."; return; }
+    for (const el of hit.els) { el.classList.add("hl"); lit.push(el); }
+    if (hit.shift) for (const el of shiftEls) { el.classList.add("hl"); lit.push(el); }
+    info.textContent = (hit.shift ? "Shift + " : "") + "key: " + hit.name.toUpperCase();
+  }
+  function clearKeys() { lit.splice(0).forEach(el => el.classList.remove("hl")); }
+
+  function render() {
+    clearKeys();
+    info.textContent = "Hover over a character to see its key.";
+    out.textContent = "";
+    const n = { lower: 0, upper: 0, digit: 0, special: 0, space: 0 };
+    for (const ch of Array.from(input.value)) {         // code points, not UTF-16 units
+      const [cls, , label] = classes.find(([, re]) => re.test(ch));
+      n[cls]++;
+      const cell = document.createElement("div");
+      cell.className = "c " + cls;
+      cell.title = "U+" + ch.codePointAt(0).toString(16).toUpperCase().padStart(4, "0");
+      const big = document.createElement("b");
+      big.textContent = cls === "space" ? (ch === "\n" ? "↵" : "␣") : ch;  // visible marker
+      const small = document.createElement("i");
+      small.textContent = label;
+      cell.append(big, small);
+      cell.addEventListener("mouseenter", () => highlight(ch));
+      cell.addEventListener("mouseleave", () => { clearKeys(); info.textContent = "Hover over a character to see its key."; });
+      out.append(cell);
+    }
+    counts.textContent = `lower ${n.lower} | UPPER ${n.upper} | digit ${n.digit} | special ${n.special} | space ${n.space}`;
+  }
+  input.addEventListener("input", render);
+  render();
+</script>
+</body>
+</html>
